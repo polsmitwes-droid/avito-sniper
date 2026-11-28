@@ -1,4 +1,4 @@
-import base64, hashlib, html, json, os, re, time, urllib.parse, urllib.request
+import hashlib, html, json, os, re, time, urllib.parse, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -61,80 +61,51 @@ def accept_item(task: dict, url: str, full_text: str, price: int | None) -> bool
         return price <= max_p
     return True
 
-def decode_bing_href(href: str) -> str:
-    href = html.unescape(href)
-    m_bing = re.search(r"[?&]u=a1([A-Za-z0-9_-]+)", href)
-    if m_bing:
-        b64 = m_bing.group(1) + "=" * (-len(m_bing.group(1)) % 4)
-        try:
-            return base64.urlsafe_b64decode(b64).decode("utf-8", errors="ignore")
-        except Exception:
-            return ""
-    return href
+def humanize_slug(url: str) -> str:
+    slug = urllib.parse.urlparse(url).path.rstrip("/").split("/")[-1]
+    slug = re.sub(r"_\d{6,15}$", "", slug)
+    return slug.replace("_", " ").replace("-", " ").strip().capitalize()
 
 def parse_bing_page(page: str, task: dict) -> list[dict]:
+    # Разэкранируем JSON-слэши и URL-кодирование, чтобы видеть все ссылки avito.ru
+    norm = html.unescape(page).replace("\\/", "/")
+    norm = urllib.parse.unquote(norm)
+
     items = []
     seen = set()
 
-    # 1. Разбор стандартных карточек выдачи Bing (<li class="b_algo">)
-    for block in re.findall(r'<li[^>]+class="[^"]*b_algo[^"]*"[^>]*>(.*?)</li>', page, re.S):
-        link = ""
-        m_a = re.search(r'<h2[^>]*>.*?<a\b[^>]*href=(["\'])(.*?)\1[^>]*>(.*?)</a>', block, re.S)
-        raw_title = clean_text(m_a.group(3)) if m_a else ""
-        if m_a:
-            cand = decode_bing_href(m_a.group(2))
-            if "avito.ru/" in cand:
-                link = cand
-        if not link:
-            m_cite = re.search(r'<cite[^>]*>(.*?)</cite>', block, re.S)
-            if m_cite:
-                c_txt = clean_text(m_cite.group(1)).replace(" › ", "/")
-                if "avito.ru/" in c_txt:
-                    link = c_txt if c_txt.startswith("http") else "https://" + c_txt
-
-        link = link.split("?")[0].rstrip("/").replace("m.avito.ru", "www.avito.ru")
-        if "avito.ru/" not in link or link in seen:
-            continue
-        path_parts = [p for p in urllib.parse.urlparse(link).path.split("/") if p]
-        if len(path_parts) < 2:
+    for m in re.finditer(r'https?://(?:www\.|m\.)?avito\.ru/([^\s"\'<>\\?#]+)', norm):
+        path = m.group(1).rstrip("/")
+        link = f"https://www.avito.ru/{path}"
+        parts = [p for p in path.split("/") if p]
+        if len(parts) < 2 or link in seen:
             continue
 
-        full_text = clean_text(block)
+        # Берем окно вокруг найденной ссылки для извлечения заголовка и цены
+        window = norm[max(0, m.start() - 300):min(len(norm), m.end() + 450)]
+        ctx_clean = clean_text(window)
+
+        # Пробуем вытащить читаемый русский заголовок рядом со ссылкой
+        ru_phrases = re.findall(r'[А-ЯЁ][А-Яа-яЁё0-9\s,."«»()\-]{6,90}', ctx_clean)
+        ru_phrases = [p.strip() for p in ru_phrases if "avito" not in p.lower() and "bing" not in p.lower() and "поиск" not in p.lower()]
+        title = ru_phrases[0] if ru_phrases else humanize_slug(link)
+        if len(title) < 4:
+            title = humanize_slug(link)
+
+        full_text = f"{title} {ctx_clean}"
         price = parse_price(full_text)
         if not accept_item(task, link, full_text, price):
             continue
 
         seen.add(link)
-        title = re.sub(r"\s*[—|-]\s*(?:купить на Авито|Авито).*$", "", raw_title or full_text, flags=re.I)
         items.append({
             "id": hashlib.md5(link.encode()).hexdigest()[:12],
             "category": task["name"],
             "title": title[:95],
             "price": price,
             "url": link,
-            "source": "Bing"
+            "source": "Bing Index"
         })
-
-    # 2. Резервный поиск любых прямых URL avito.ru в теле ответа
-    if not items:
-        for m in re.finditer(r'https?://(?:www\.|m\.)?avito\.ru/[a-zA-Z0-9_./-]+_\d{6,15}', page):
-            link = m.group(0).replace("m.avito.ru", "www.avito.ru")
-            if link in seen:
-                continue
-            ctx = clean_text(page[max(0, m.start() - 250):min(len(page), m.end() + 350)])
-            price = parse_price(ctx)
-            if not accept_item(task, link, ctx, price):
-                continue
-            seen.add(link)
-            slug_title = link.split("/")[-1].rsplit("_", 1)[0].replace("_", " ").capitalize()
-            items.append({
-                "id": hashlib.md5(link.encode()).hexdigest()[:12],
-                "category": task["name"],
-                "title": slug_title[:95],
-                "price": price,
-                "url": link,
-                "source": "Bing Raw"
-            })
 
     return items[:25]
 
@@ -153,9 +124,8 @@ def fetch_task(task: dict) -> list[dict]:
 
     found = parse_bing_page(page, task)
     if not found:
-        algo_cnt = len(re.findall(r'b_algo', page))
-        avito_cnt = len(re.findall(r'avito\.ru', page, re.I))
-        print(f"  [DEBUG] html={len(page)}b, b_algo={algo_cnt}, упоминаний avito.ru={avito_cnt}")
+        sample = re.findall(r'.{0,40}avito\.ru.{0,60}', html.unescape(page).replace("\\/", "/"), re.I)[:2]
+        print(f"  [DEBUG] html={len(page)}b, sample={sample}")
     return found
 
 def main() -> None:
