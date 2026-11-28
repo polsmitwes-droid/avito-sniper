@@ -107,6 +107,7 @@ def search_task(task: dict) -> list[dict]:
         full = f"{title} {r.get('body', '')}"
         price = parse_price(full)
         if not accept(task, link, full, price):
+            print("    [SKIP]", link)
             continue
         seen.add(link)
         slug = link.split("/")[-1].rsplit("_", 1)[0].replace("_", " ").capitalize()
