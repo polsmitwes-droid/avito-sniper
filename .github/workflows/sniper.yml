@@ -16,6 +16,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install TLS client
+        run: pip install curl_cffi
       - name: Scan Avito deals
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
