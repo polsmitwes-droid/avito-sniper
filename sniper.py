@@ -25,7 +25,9 @@ def send_tg(text: str) -> None:
         print(f"[TG ERR] {e}")
 
 def parse_price(text: str) -> int | None:
-    m = re.search(r"(\d[\d\s]{1,8})\s*(?:₽|руб)", text, re.I)
+    if re.search(r"\b(?:бесплатно|даром)\b", text, re.I):
+        return 0
+    m = re.search(r"(\d[\d\s]{0,8})\s*(?:₽|руб)", text, re.I)
     if not m:
         return None
     digits = re.sub(r"\D", "", m.group(1))
@@ -145,7 +147,7 @@ def main() -> None:
     if fresh:
         lines = [f"🛍 <b>Avito Sniper · Новые лоты (+{len(fresh)}):</b>"]
         for d in fresh[:5]:
-            p_str = f"<b>{d['price']} ₽</b>" if d["price"] else "цена в объявлении"
+            p_str = "<b>Бесплатно</b>" if d["price"] == 0 else (f"<b>{d['price']} ₽</b>" if d["price"] else "даром / в лоте")
             lines.append(f"\n• [{d['category']}] {d['title']}\n💰 {p_str} · <a href=\"{d['url']}\">Открыть лот</a>")
         send_tg("\n".join(lines))
 

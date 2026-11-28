@@ -1,26 +1,32 @@
 [
   {
-    "name": "Tommy Hilfiger (до 2500 ₽)",
-    "query": "tommy hilfiger",
-    "city_slug": "all",
-    "max_price": 2500
-  },
-  {
-    "name": "Ralph Lauren / Polo (до 3000 ₽)",
-    "query": "ralph lauren",
-    "city_slug": "all",
-    "max_price": 3000
-  },
-  {
-    "name": "Carhartt / Dickies (до 3500 ₽)",
-    "query": "carhartt",
-    "city_slug": "all",
-    "max_price": 3500
-  },
-  {
-    "name": "Куртки / Пальто брендовые (до 4500 ₽)",
-    "query": "куртка мужская оригинал",
+    "name": "Отдам бесплатно (Иваново)",
+    "query": "отдам бесплатно",
     "city_slug": "ivanovo",
-    "max_price": 4500
+    "max_price": 100
+  },
+  {
+    "name": "Отдам даром одежда (Иваново)",
+    "query": "отдам даром одежда",
+    "city_slug": "ivanovo",
+    "max_price": 100
+  },
+  {
+    "name": "Пакет вещей мужских (Иваново)",
+    "query": "пакет вещей мужских",
+    "city_slug": "ivanovo",
+    "max_price": 1000
+  },
+  {
+    "name": "Пакет вещей брендовых (РФ)",
+    "query": "пакет вещей брендовых",
+    "city_slug": "all",
+    "max_price": 1500
+  },
+  {
+    "name": "Пакет вещей L / XL (РФ)",
+    "query": "пакет вещей мужских xl",
+    "city_slug": "all",
+    "max_price": 1500
   }
 ]
