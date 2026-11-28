@@ -5,7 +5,7 @@ from pathlib import Path
 EXCLUDED_URL_PARTS = (
     "/predlozheniya_uslug", "/uslugi", "/zhivotnye", "/sobaki", "/koshki",
     "/ptitsy", "/akvarium", "/drugie_zhivotnye", "/tovary_dlya_zhivotnyh",
-    "/rabota", "/vakansii", "/rezume"
+    "/rabota", "/vakansii", "/rezume", "/promo", "/company", "/brands", "/journal"
 )
 
 EXCLUDED_WORDS_RE = re.compile(
@@ -48,25 +48,21 @@ def clean_text(raw: str) -> str:
     txt = html.unescape(re.sub(r"<[^>]+>", " ", raw or ""))
     return re.sub(r"\s+", " ", txt).strip()
 
-def is_excluded(url: str, text: str) -> bool:
+def accept_item(task: dict, url: str, full_text: str, price: int | None) -> bool:
     low_url = url.lower()
     if any(part in low_url for part in EXCLUDED_URL_PARTS):
-        return True
-    return bool(EXCLUDED_WORDS_RE.search(text))
-
-def accept_item(task: dict, url: str, full_text: str, price: int | None) -> bool:
-    if task.get("exclude_services_animals") and is_excluded(url, full_text):
+        return False
+    if task.get("exclude_services_animals") and EXCLUDED_WORDS_RE.search(full_text):
         return False
     max_p = int(task.get("max_price", 999999))
-    if task.get("sort") == "price_asc":
-        return price is None or (0 < price <= max_p)
-    return price is None or price <= max_p
+    if price is not None:
+        if task.get("sort") == "price_asc":
+            return 0 < price <= max_p
+        return price <= max_p
+    return True
 
-def decode_any_url(href: str) -> str:
+def decode_bing_href(href: str) -> str:
     href = html.unescape(href)
-    m_ddg = re.search(r"uddg=(https?%3A%2F%2F[^&\"']+)", href)
-    if m_ddg:
-        return urllib.parse.unquote(m_ddg.group(1))
     m_bing = re.search(r"[?&]u=a1([A-Za-z0-9_-]+)", href)
     if m_bing:
         b64 = m_bing.group(1) + "=" * (-len(m_bing.group(1)) % 4)
@@ -76,69 +72,91 @@ def decode_any_url(href: str) -> str:
             return ""
     return href
 
-def extract_from_html(page: str, task: dict, source_name: str) -> list[dict]:
+def parse_bing_page(page: str, task: dict) -> list[dict]:
     items = []
     seen = set()
-    for m in re.finditer(r'<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', page, re.S):
-        real_url = decode_any_url(m.group(1)).split("?")[0].rstrip("/")
-        real_url = real_url.replace("m.avito.ru", "www.avito.ru")
-        if "avito.ru/" not in real_url or any(x in real_url for x in ("/promo", "/company", "/brands", "/journal")):
+
+    # 1. Разбор стандартных карточек выдачи Bing (<li class="b_algo">)
+    for block in re.findall(r'<li[^>]+class="[^"]*b_algo[^"]*"[^>]*>(.*?)</li>', page, re.S):
+        link = ""
+        m_a = re.search(r'<h2[^>]*>.*?<a\b[^>]*href=(["\'])(.*?)\1[^>]*>(.*?)</a>', block, re.S)
+        raw_title = clean_text(m_a.group(3)) if m_a else ""
+        if m_a:
+            cand = decode_bing_href(m_a.group(2))
+            if "avito.ru/" in cand:
+                link = cand
+        if not link:
+            m_cite = re.search(r'<cite[^>]*>(.*?)</cite>', block, re.S)
+            if m_cite:
+                c_txt = clean_text(m_cite.group(1)).replace(" › ", "/")
+                if "avito.ru/" in c_txt:
+                    link = c_txt if c_txt.startswith("http") else "https://" + c_txt
+
+        link = link.split("?")[0].rstrip("/").replace("m.avito.ru", "www.avito.ru")
+        if "avito.ru/" not in link or link in seen:
             continue
-        if len(urllib.parse.urlparse(real_url).path.strip("/").split("/")) < 2:
-            continue
-        if real_url in seen:
+        path_parts = [p for p in urllib.parse.urlparse(link).path.split("/") if p]
+        if len(path_parts) < 2:
             continue
 
-        raw_title = clean_text(m.group(2))
-        if len(raw_title) < 5 or "avito.ru" in raw_title.lower():
-            continue
-
-        ctx = clean_text(page[m.end():min(len(page), m.end() + 550)])
-        full_text = f"{raw_title} {ctx}"
+        full_text = clean_text(block)
         price = parse_price(full_text)
-        if not accept_item(task, real_url, full_text, price):
+        if not accept_item(task, link, full_text, price):
             continue
 
-        seen.add(real_url)
-        clean_t = re.sub(r"\s*[—|-]\s*(?:купить на Авито|Авито).*$", "", raw_title, flags=re.I)
+        seen.add(link)
+        title = re.sub(r"\s*[—|-]\s*(?:купить на Авито|Авито).*$", "", raw_title or full_text, flags=re.I)
         items.append({
-            "id": hashlib.md5(real_url.encode()).hexdigest()[:12],
+            "id": hashlib.md5(link.encode()).hexdigest()[:12],
             "category": task["name"],
-            "title": clean_t[:95],
+            "title": title[:95],
             "price": price,
-            "url": real_url,
-            "source": source_name
+            "url": link,
+            "source": "Bing"
         })
+
+    # 2. Резервный поиск любых прямых URL avito.ru в теле ответа
+    if not items:
+        for m in re.finditer(r'https?://(?:www\.|m\.)?avito\.ru/[a-zA-Z0-9_./-]+_\d{6,15}', page):
+            link = m.group(0).replace("m.avito.ru", "www.avito.ru")
+            if link in seen:
+                continue
+            ctx = clean_text(page[max(0, m.start() - 250):min(len(page), m.end() + 350)])
+            price = parse_price(ctx)
+            if not accept_item(task, link, ctx, price):
+                continue
+            seen.add(link)
+            slug_title = link.split("/")[-1].rsplit("_", 1)[0].replace("_", " ").capitalize()
+            items.append({
+                "id": hashlib.md5(link.encode()).hexdigest()[:12],
+                "category": task["name"],
+                "title": slug_title[:95],
+                "price": price,
+                "url": link,
+                "source": "Bing Raw"
+            })
+
     return items[:25]
 
-def query_engines(task: dict) -> tuple[list[dict], str]:
+def fetch_task(task: dict) -> list[dict]:
     city = task.get("city_slug", "all")
     site_prefix = "site:avito.ru" if city == "all" else f"site:avito.ru/{city}"
-    q_str = f'{site_prefix} {task["query"]}'
-    q_enc = urllib.parse.quote(q_str)
+    q_enc = urllib.parse.quote(f'{site_prefix} {task["query"]}')
+    url = f"https://www.bing.com/search?q={q_enc}&count=30"
+    req = urllib.request.Request(url, headers={
+        "User-Agent": UA,
+        "Accept": "text/html,application/xhtml+xml",
+        "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8"
+    })
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        page = resp.read(700_000).decode("utf-8", errors="ignore")
 
-    engines = [
-        ("DDG Lite", "https://lite.duckduckgo.com/lite/", urllib.parse.urlencode({"q": q_str}).encode()),
-        ("Rambler", f"https://nova.rambler.ru/search?query={q_enc}", None),
-        ("Bing", f"https://www.bing.com/search?q={q_enc}", None)
-    ]
-
-    for name, url, body in engines:
-        try:
-            headers = {"User-Agent": UA, "Accept-Language": "ru-RU,ru;q=0.9"}
-            if body:
-                headers["Content-Type"] = "application/x-www-form-urlencoded"
-                headers["Referer"] = "https://lite.duckduckgo.com/"
-            req = urllib.request.Request(url, data=body, headers=headers)
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                page = resp.read(600_000).decode("utf-8", errors="ignore")
-            found = extract_from_html(page, task, name)
-            print(f"  -> {name}: html={len(page)}b, найдено={len(found)}")
-            if found:
-                return found, name
-        except Exception as e:
-            print(f"  -> {name} ERR: {e}")
-    return [], "None"
+    found = parse_bing_page(page, task)
+    if not found:
+        algo_cnt = len(re.findall(r'b_algo', page))
+        avito_cnt = len(re.findall(r'avito\.ru', page, re.I))
+        print(f"  [DEBUG] html={len(page)}b, b_algo={algo_cnt}, упоминаний avito.ru={avito_cnt}")
+    return found
 
 def main() -> None:
     tasks = json.loads(Path("searches.json").read_text(encoding="utf-8"))
@@ -149,20 +167,20 @@ def main() -> None:
     old_deals = json.loads(deals_file.read_text(encoding="utf-8")).get("items", []) if deals_file.exists() else []
 
     fresh = []
-    used_sources = set()
     for task in tasks:
-        print(f"Поиск: {task['name']}")
-        found, src = query_engines(task)
-        if src != "None":
-            used_sources.add(src)
-        if task.get("sort") == "price_asc":
-            found.sort(key=lambda x: x["price"] if x["price"] is not None else 999999)
-        for it in found:
-            if it["id"] not in seen:
-                seen.add(it["id"])
-                it["found_at"] = datetime.now(timezone.utc).strftime("%d.%m %H:%M")
-                fresh.append(it)
-        time.sleep(1.0)
+        try:
+            found = fetch_task(task)
+            if task.get("sort") == "price_asc":
+                found.sort(key=lambda x: x["price"] if x["price"] is not None else 999999)
+            print(f"[{task['name']}] найдено: {len(found)}")
+            for it in found:
+                if it["id"] not in seen:
+                    seen.add(it["id"])
+                    it["found_at"] = datetime.now(timezone.utc).strftime("%d.%m %H:%M")
+                    fresh.append(it)
+            time.sleep(1.0)
+        except Exception as e:
+            print(f"[WARN] {task['name']}: {e}")
 
     all_items = (fresh + old_deals)[:120]
     cheap_bundles = sorted(
@@ -175,7 +193,7 @@ def main() -> None:
     seen_file.write_text(json.dumps(list(seen)[-2500:], indent=2), encoding="utf-8")
     out = {
         "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-        "mode": ", ".join(sorted(used_sources)) or "Search Index",
+        "mode": "Bing Index",
         "new_count": len(fresh),
         "total_saved": len(sorted_items),
         "items": sorted_items
