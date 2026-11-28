@@ -1,44 +1,26 @@
 [
   {
-    "name": "Отдам бесплатно (Иваново)",
-    "query": "отдам бесплатно",
-    "city_slug": "ivanovo",
-    "max_price": 100
-  },
-  {
-    "name": "Отдам даром одежда (Иваново)",
-    "query": "отдам даром одежда",
-    "city_slug": "ivanovo",
-    "max_price": 100
-  },
-  {
-    "name": "Пакет мужских вещей (РФ)",
-    "query": "пакет мужских вещей",
+    "name": "Пакет вещей (низ рынка, РФ)",
+    "query": "пакет вещей",
     "city_slug": "all",
-    "max_price": 1500
+    "sort": "price_asc",
+    "max_price": 1500,
+    "exclude_services_animals": false
   },
   {
-    "name": "Пакет вещей брендовых (РФ)",
-    "query": "пакет вещей брендовых",
+    "name": "Бесплатно (РФ, без услуг и животных)",
+    "query": "бесплатно",
     "city_slug": "all",
-    "max_price": 2000
+    "sort": "date",
+    "max_price": 0,
+    "exclude_services_animals": true
   },
   {
-    "name": "Пакет одежды оригинал (РФ)",
-    "query": "пакет одежды оригинал",
+    "name": "Даром (РФ, без услуг и животных)",
+    "query": "даром",
     "city_slug": "all",
-    "max_price": 2500
-  },
-  {
-    "name": "Пакет вещей L / XL (РФ)",
-    "query": "пакет вещей мужских xl",
-    "city_slug": "all",
-    "max_price": 1500
-  },
-  {
-    "name": "Пакет вещей разбор гардероба (РФ)",
-    "query": "пакет вещей разбор гардероба",
-    "city_slug": "all",
-    "max_price": 1500
+    "sort": "date",
+    "max_price": 0,
+    "exclude_services_animals": true
   }
 ]
