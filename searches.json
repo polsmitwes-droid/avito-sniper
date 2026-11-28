@@ -1,0 +1,26 @@
+[
+  {
+    "name": "Tommy Hilfiger (до 2500 ₽)",
+    "query": "tommy hilfiger",
+    "city_slug": "all",
+    "max_price": 2500
+  },
+  {
+    "name": "Ralph Lauren / Polo (до 3000 ₽)",
+    "query": "ralph lauren",
+    "city_slug": "all",
+    "max_price": 3000
+  },
+  {
+    "name": "Carhartt / Dickies (до 3500 ₽)",
+    "query": "carhartt",
+    "city_slug": "all",
+    "max_price": 3500
+  },
+  {
+    "name": "Куртки / Пальто брендовые (до 4500 ₽)",
+    "query": "куртка мужская оригинал",
+    "city_slug": "ivanovo",
+    "max_price": 4500
+  }
+]
