@@ -11,33 +11,35 @@ BAD_URLS = (
     "/predlozheniya_uslug", "/uslugi", "/zhivotnye", "/sobaki",
     "/koshki", "/ptitsy", "/akvarium", "/drugie_zhivotnye",
     "/tovary_dlya_zhivotnyh", "/rabota", "/vakansii", "/rezume",
-    "/promo", "/company", "/brands", "/journal"
+    "/promo", "/company", "/brands", "/journal", "/support",
+    "/help", "/faq", "/articles", "/info", "/safety", "/legal"
 )
 
 BAD_WORDS = re.compile(
     r"(?:котят|щенк|кошк|кота\b|\bкот\b|собак|в добрые руки|вязк|"
     r"грызун|хомяк|попуга|кролик|услуг|мастер на час|грузоперевоз|"
     r"ремонт квартир|наращиван|маникюр|педикюр|репетитор|аренда|"
-    r"прокат|обучение|курсы|требуется|ваканси)",
+    r"прокат|обучение|курсы|требуется|ваканси|частые вопросы|служба поддержки)",
     re.I
 )
 
 FALLBACK_QUERIES = {
     "пакет вещей": [
-        'site:avito.ru "пакет вещей"',
-        'avito.ru "пакет вещей" одежда',
-        'site:avito.ru "пакет одежды"'
+        'site:www.avito.ru "пакет вещей"',
+        'www.avito.ru "пакет вещей" одежда',
+        'site:www.avito.ru "пакет одежды"'
     ],
     "бесплатно": [
-        'site:avito.ru "отдам бесплатно"',
-        'avito.ru "отдам бесплатно"',
-        'site:avito.ru бесплатно'
+        'site:www.avito.ru бесплатно',
+        'site:www.avito.ru "отдам бесплатно"'
     ],
     "даром": [
-        'site:avito.ru даром',
-        'site:avito.ru "отдам даром"'
+        'site:www.avito.ru даром',
+        'site:www.avito.ru "отдам даром"'
     ]
 }
+
+ITEM_URL_RE = re.compile(r"^https://www\.avito\.ru/[^/]+/[^/]+/[^/]+_\d{7,15}$")
 
 def send_tg(text: str) -> None:
     tok = os.environ.get("TG_BOT_TOKEN", "").strip()
@@ -65,6 +67,8 @@ def parse_price(text: str) -> int | None:
     return None
 
 def accept(task: dict, url: str, text: str, price: int | None) -> bool:
+    if not ITEM_URL_RE.match(url):
+        return False
     if any(p in url.lower() for p in BAD_URLS):
         return False
     if task.get("exclude_services_animals") and BAD_WORDS.search(text):
@@ -76,14 +80,14 @@ def accept(task: dict, url: str, text: str, price: int | None) -> bool:
 
 def run_ddgs_query(query: str) -> list[dict]:
     try:
-        return list(DDGS().text(query, region="ru-ru", max_results=25))
+        return list(DDGS().text(query, region="ru-ru", max_results=30))
     except Exception as e:
         print(f"  [DDGS] '{query}' -> {e}")
         return []
 
 def search_task(task: dict) -> list[dict]:
     base_q = task["query"].strip().lower()
-    queries = FALLBACK_QUERIES.get(base_q, [f'site:avito.ru {task["query"]}', f'avito.ru "{task["query"]}"'])
+    queries = FALLBACK_QUERIES.get(base_q, [f'site:www.avito.ru {task["query"]}'])
 
     raw = []
     for q in queries:
@@ -96,11 +100,8 @@ def search_task(task: dict) -> list[dict]:
     items, seen = [], set()
     for r in raw:
         link = (r.get("href") or "").split("?")[0].rstrip("/")
-        link = link.replace("m.avito.ru", "www.avito.ru")
-        if "avito.ru/" not in link or link in seen:
-            continue
-        parts = [p for p in urllib.parse.urlparse(link).path.split("/") if p]
-        if len(parts) < 2:
+        link = link.replace("http://", "https://").replace("://m.avito.ru", "://www.avito.ru")
+        if link in seen:
             continue
         title = re.sub(r"\s*[—|-]\s*(?:купить на Авито|Авито).*$", "", r.get("title", ""), flags=re.I).strip()
         full = f"{title} {r.get('body', '')}"
@@ -108,10 +109,11 @@ def search_task(task: dict) -> list[dict]:
         if not accept(task, link, full, price):
             continue
         seen.add(link)
+        slug = link.split("/")[-1].rsplit("_", 1)[0].replace("_", " ").capitalize()
         items.append({
             "id": hashlib.md5(link.encode()).hexdigest()[:12],
             "category": task["name"],
-            "title": (title or parts[-1])[:95],
+            "title": (title or slug)[:95],
             "price": price,
             "url": link,
             "source": "DDGS"
@@ -123,6 +125,7 @@ def main() -> None:
     seen_f, deals_f = Path("seen.json"), Path("deals.json")
     seen = set(json.loads(seen_f.read_text(encoding="utf-8"))) if seen_f.exists() else set()
     old = json.loads(deals_f.read_text(encoding="utf-8")).get("items", []) if deals_f.exists() else []
+    old = [x for x in old if ITEM_URL_RE.match(x.get("url", ""))]
 
     fresh = []
     for t in tasks:
