@@ -1,4 +1,5 @@
-import base64, hashlib, html, json, os, re, time, urllib.parse, urllib.request
+import hashlib, html, json, os, re, time, urllib.parse, urllib.request
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -43,7 +44,7 @@ def parse_price(text: str) -> int | None:
     return None
 
 def clean_text(raw: str) -> str:
-    txt = html.unescape(re.sub(r"<[^>]+>", " ", raw))
+    txt = html.unescape(re.sub(r"<[^>]+>", " ", raw or ""))
     return re.sub(r"\s+", " ", txt).strip()
 
 def is_excluded(url: str, text: str) -> bool:
@@ -60,103 +61,48 @@ def accept_item(task: dict, url: str, full_text: str, price: int | None) -> bool
         return price is not None and 0 < price <= max_p
     return price is None or price <= max_p
 
-def fetch_avito_api(task: dict) -> list[dict]:
-    q = urllib.parse.quote(task["query"])
-    sort_code = "1" if task.get("sort") == "price_asc" else "104"
-    url = f"https://m.avito.ru/web/1/main/items?q={q}&s={sort_code}&limit=20"
-    req = urllib.request.Request(url, headers={
-        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36",
-        "Accept": "application/json",
-        "X-Source": "client"
-    })
-    with urllib.request.urlopen(req, timeout=10) as resp:
-        data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-
-    items = []
-    for it in data.get("items", []):
-        path = it.get("urlPath") or ""
-        if not path:
-            continue
-        link = "https://www.avito.ru" + path.split("?")[0]
-        title = clean_text(it.get("title", ""))
-        price_obj = it.get("priceDetailed") or {}
-        price = price_obj.get("value") if isinstance(price_obj.get("value"), int) else parse_price(title)
-        if not accept_item(task, link, title, price):
-            continue
-        items.append({
-            "id": hashlib.md5(link.encode()).hexdigest()[:12],
-            "category": task["name"],
-            "title": title[:95],
-            "price": price,
-            "url": link,
-            "source": "Avito API"
-        })
-    return items[:20]
-
-def decode_url(href: str) -> str:
-    href = html.unescape(href)
-    m_bing = re.search(r"[?&]u=a1([A-Za-z0-9_-]+)", href)
-    if m_bing:
-        b64 = m_bing.group(1) + "=" * (-len(m_bing.group(1)) % 4)
-        try:
-            return base64.urlsafe_b64decode(b64).decode("utf-8", errors="ignore")
-        except Exception:
-            return ""
-    return href
-
-def fetch_search_engines(task: dict) -> list[dict]:
+def fetch_rss_index(task: dict) -> list[dict]:
     city = task.get("city_slug", "all")
     site_prefix = "site:avito.ru" if city == "all" else f"site:avito.ru/{city}"
     q = urllib.parse.quote(f'{site_prefix} {task["query"]}')
-    sources = [
-        ("Brave", f"https://search.brave.com/search?q={q}&source=web"),
-        ("Bing", f"https://www.bing.com/search?q={q}&count=30")
-    ]
+    url = f"https://www.bing.com/search?q={q}&format=rss&count=30"
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36",
+        "Accept": "application/rss+xml, application/xml, text/xml;q=0.9"
+    })
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        xml_bytes = resp.read()
+
+    root = ET.fromstring(xml_bytes)
     items = []
     seen = set()
-    for src_name, search_url in sources:
-        try:
-            req = urllib.request.Request(search_url, headers={
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-                "Accept": "text/html,application/xhtml+xml",
-                "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8"
-            })
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                page = resp.read(600_000).decode("utf-8", errors="ignore")
+    for node in root.findall(".//item"):
+        link = (node.findtext("link") or "").split("?")[0].rstrip("/")
+        link = link.replace("m.avito.ru", "www.avito.ru")
+        if "avito.ru/" not in link or not re.search(r"_\d{6,15}$", link):
+            continue
+        if link in seen:
+            continue
 
-            for m in re.finditer(r'<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>', page, re.S):
-                real_url = decode_url(m.group(1)).split("?")[0].rstrip("/")
-                real_url = real_url.replace("m.avito.ru", "www.avito.ru")
-                if "avito.ru/" not in real_url or not re.search(r"_\d{6,15}$", real_url):
-                    continue
-                if real_url in seen:
-                    continue
+        title = clean_text(node.findtext("title"))
+        desc = clean_text(node.findtext("description"))
+        full_text = f"{title} {desc}"
+        price = parse_price(full_text)
 
-                raw_title = clean_text(m.group(2))
-                if len(raw_title) < 5 or "avito.ru" in raw_title.lower():
-                    continue
+        if not accept_item(task, link, full_text, price):
+            continue
 
-                ctx = clean_text(page[m.end():min(len(page), m.end() + 500)])
-                full_text = f"{raw_title} {ctx}"
-                price = parse_price(full_text)
-                if not accept_item(task, real_url, full_text, price):
-                    continue
-
-                seen.add(real_url)
-                clean_t = re.sub(r"\s*[—|-]\s*(?:купить на Авито|Авито).*$", "", raw_title, flags=re.I)
-                items.append({
-                    "id": hashlib.md5(real_url.encode()).hexdigest()[:12],
-                    "category": task["name"],
-                    "title": clean_t[:95],
-                    "price": price,
-                    "url": real_url,
-                    "source": src_name
-                })
-            if len(items) >= 5:
-                break
-        except Exception as e:
-            print(f"[{src_name} WARN] {e}")
-    return items[:20]
+        seen.add(link)
+        clean_t = re.sub(r"\s*[—|-]\s*(?:купить на Авито|Авито).*$", "", title, flags=re.I)
+        items.append({
+            "id": hashlib.md5(link.encode()).hexdigest()[:12],
+            "category": task["name"],
+            "title": clean_t[:95],
+            "price": price,
+            "url": link,
+            "source": "RSS Index"
+        })
+    return items[:25]
 
 def main() -> None:
     tasks = json.loads(Path("searches.json").read_text(encoding="utf-8"))
@@ -167,27 +113,20 @@ def main() -> None:
     old_deals = json.loads(deals_file.read_text(encoding="utf-8")).get("items", []) if deals_file.exists() else []
 
     fresh = []
-    mode_used = "Avito API"
     for task in tasks:
-        found = []
         try:
-            found = fetch_avito_api(task)
-        except Exception:
-            found = []
-        if not found:
-            mode_used = "Search Index (Brave/Bing)"
-            found = fetch_search_engines(task)
-            time.sleep(1.0)
-
-        if task.get("sort") == "price_asc":
-            found.sort(key=lambda x: x["price"] if x["price"] is not None else 999999)
-
-        print(f"[{task['name']}] найдено: {len(found)}")
-        for it in found:
-            if it["id"] not in seen:
-                seen.add(it["id"])
-                it["found_at"] = datetime.now(timezone.utc).strftime("%d.%m %H:%M")
-                fresh.append(it)
+            found = fetch_rss_index(task)
+            if task.get("sort") == "price_asc":
+                found.sort(key=lambda x: x["price"] if x["price"] is not None else 999999)
+            print(f"[{task['name']}] найдено: {len(found)}")
+            for it in found:
+                if it["id"] not in seen:
+                    seen.add(it["id"])
+                    it["found_at"] = datetime.now(timezone.utc).strftime("%d.%m %H:%M")
+                    fresh.append(it)
+            time.sleep(0.8)
+        except Exception as e:
+            print(f"[WARN] {task['name']}: {e}")
 
     all_items = (fresh + old_deals)[:120]
     cheap_bundles = sorted(
@@ -200,13 +139,13 @@ def main() -> None:
     seen_file.write_text(json.dumps(list(seen)[-2500:], indent=2), encoding="utf-8")
     out = {
         "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-        "mode": mode_used,
+        "mode": "RSS Index",
         "new_count": len(fresh),
         "total_saved": len(sorted_items),
         "items": sorted_items
     }
     deals_file.write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"ИТОГО новых: {len(fresh)} | Режим: {mode_used} | Всего: {len(sorted_items)}")
+    print(f"ИТОГО новых: {len(fresh)} | Всего: {len(sorted_items)}")
 
     if fresh:
         lines = [f"🛍 <b>Avito Sniper · Новые лоты (+{len(fresh)}):</b>"]
