@@ -59,7 +59,7 @@ def accept_item(task: dict, url: str, full_text: str, price: int | None) -> bool
         return False
     max_p = int(task.get("max_price", 999999))
     if task.get("sort") == "price_asc":
-        return price is not None and 0 < price <= max_p
+        return price is None or (0 < price <= max_p)
     return price is None or price <= max_p
 
 def decode_any_url(href: str) -> str:
@@ -79,10 +79,12 @@ def decode_any_url(href: str) -> str:
 def extract_from_html(page: str, task: dict, source_name: str) -> list[dict]:
     items = []
     seen = set()
-    for m in re.finditer(r'<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>', page, re.S):
+    for m in re.finditer(r'<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', page, re.S):
         real_url = decode_any_url(m.group(1)).split("?")[0].rstrip("/")
         real_url = real_url.replace("m.avito.ru", "www.avito.ru")
-        if "avito.ru/" not in real_url or not re.search(r"_\d{6,15}$", real_url):
+        if "avito.ru/" not in real_url or any(x in real_url for x in ("/promo", "/company", "/brands", "/journal")):
+            continue
+        if len(urllib.parse.urlparse(real_url).path.strip("/").split("/")) < 2:
             continue
         if real_url in seen:
             continue
