@@ -1,7 +1,17 @@
 {
-  "updated_at": "2026-11-28 13:14 UTC",
-  "mode": "Qwant + Startpage",
-  "new_count": 0,
-  "total_saved": 0,
-  "items": []
+  "updated_at": "2026-11-28 13:17 UTC",
+  "mode": "DDGS Metasearch",
+  "new_count": 1,
+  "total_saved": 1,
+  "items": [
+    {
+      "id": "033c9c7333ba",
+      "category": "Даром (РФ, без услуг и животных)",
+      "title": "Отдам даром в Москве",
+      "price": 0,
+      "url": "https://www.avito.ru/moskva/mebel_i_interer",
+      "source": "DDGS",
+      "found_at": "28.11 13:17"
+    }
+  ]
 }
