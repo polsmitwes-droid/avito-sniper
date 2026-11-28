@@ -22,6 +22,23 @@ BAD_WORDS = re.compile(
     re.I
 )
 
+FALLBACK_QUERIES = {
+    "пакет вещей": [
+        'site:avito.ru "пакет вещей"',
+        'avito.ru "пакет вещей" одежда',
+        'site:avito.ru "пакет одежды"'
+    ],
+    "бесплатно": [
+        'site:avito.ru "отдам бесплатно"',
+        'avito.ru "отдам бесплатно"',
+        'site:avito.ru бесплатно'
+    ],
+    "даром": [
+        'site:avito.ru даром',
+        'site:avito.ru "отдам даром"'
+    ]
+}
+
 def send_tg(text: str) -> None:
     tok = os.environ.get("TG_BOT_TOKEN", "").strip()
     cid = os.environ.get("TG_CHAT_ID", "").strip()
@@ -57,12 +74,24 @@ def accept(task: dict, url: str, text: str, price: int | None) -> bool:
         return (0 < price <= max_p) if task.get("sort") == "price_asc" else (price <= max_p)
     return True
 
+def run_ddgs_query(query: str) -> list[dict]:
+    try:
+        return list(DDGS().text(query, region="ru-ru", max_results=25))
+    except Exception as e:
+        print(f"  [DDGS] '{query}' -> {e}")
+        return []
+
 def search_task(task: dict) -> list[dict]:
-    city = task.get("city_slug", "all")
-    prefix = "site:avito.ru" if city == "all" else f"site:avito.ru/{city}"
-    query = f'{prefix} {task["query"]}'
-    raw = list(DDGS().text(query, region="ru-ru", max_results=25))
-    print(f"  [DDGS] '{query}' -> сырых: {len(raw)}")
+    base_q = task["query"].strip().lower()
+    queries = FALLBACK_QUERIES.get(base_q, [f'site:avito.ru {task["query"]}', f'avito.ru "{task["query"]}"'])
+
+    raw = []
+    for q in queries:
+        raw = run_ddgs_query(q)
+        print(f"  [DDGS] '{q}' -> сырых: {len(raw)}")
+        if raw:
+            break
+        time.sleep(3.5)
 
     items, seen = [], set()
     for r in raw:
@@ -97,19 +126,16 @@ def main() -> None:
 
     fresh = []
     for t in tasks:
-        try:
-            found = search_task(t)
-            if t.get("sort") == "price_asc":
-                found.sort(key=lambda x: x["price"] if x["price"] is not None else 999999)
-            print(f"[{t['name']}] прошло фильтр: {len(found)}")
-            for it in found:
-                if it["id"] not in seen:
-                    seen.add(it["id"])
-                    it["found_at"] = datetime.now(timezone.utc).strftime("%d.%m %H:%M")
-                    fresh.append(it)
-            time.sleep(1.5)
-        except Exception as e:
-            print(f"[ERR] {t['name']}: {e}")
+        found = search_task(t)
+        if t.get("sort") == "price_asc":
+            found.sort(key=lambda x: x["price"] if x["price"] is not None else 999999)
+        print(f"[{t['name']}] прошло фильтр: {len(found)}")
+        for it in found:
+            if it["id"] not in seen:
+                seen.add(it["id"])
+                it["found_at"] = datetime.now(timezone.utc).strftime("%d.%m %H:%M")
+                fresh.append(it)
+        time.sleep(3.5)
 
     merged = (fresh + old)[:120]
     cheap = sorted([x for x in merged if "Пакет вещей" in x.get("category", "")],
