@@ -68,8 +68,8 @@ def fetch_avito_direct(task: dict) -> list[dict]:
     return items[:12]
 
 def fetch_avito_fallback(task: dict) -> list[dict]:
-    q = urllib.parse.quote(f'site:avito.ru "{task["query"]}"')
-    url = f"https://html.duckduckgo.com/html/?q={q}&df=d"
+    q = urllib.parse.quote(f'site:avito.ru {task["query"]} купить')
+    url = f"https://html.duckduckgo.com/html/?q={q}"
     req = urllib.request.Request(url, headers={
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0 Safari/537.36"
     })
