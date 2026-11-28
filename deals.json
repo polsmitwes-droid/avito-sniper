@@ -1,8 +1,8 @@
 {
   "updated_at": "2026-11-28 13:24 UTC",
   "mode": "DDGS Metasearch",
-  "new_count": 6,
-  "total_saved": 7,
+  "new_count": 1,
+  "total_saved": 8,
   "items": [
     {
       "id": "5a6674d6e9ee",
@@ -12,6 +12,15 @@
       "url": "https://www.avito.ru/all/lichnye_veschi/category-vintazhnye-veschi-paketom",
       "source": "DDGS",
       "found_at": "28.11 13:23"
+    },
+    {
+      "id": "c6b3e772daea",
+      "category": "Пакет вещей (низ рынка, РФ)",
+      "title": "пакет вещей - Купить предметы коллекционирования во всех ...",
+      "price": null,
+      "url": "https://www.avito.ru/all/kollektsionirovanie",
+      "source": "DDGS",
+      "found_at": "28.11 13:24"
     },
     {
       "id": "5cdb45be7c23",
