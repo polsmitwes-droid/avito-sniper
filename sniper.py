@@ -1,12 +1,6 @@
-import hashlib, html, json, os, re, time, urllib.parse, urllib.request
+import base64, hashlib, html, json, os, re, time, urllib.parse, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-
-MOBILE_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "Accept-Language": "ru-RU,ru;q=0.9"
-}
 
 EXCLUDED_URL_PARTS = (
     "/predlozheniya_uslug", "/uslugi", "/zhivotnye", "/sobaki", "/koshki",
@@ -66,87 +60,102 @@ def accept_item(task: dict, url: str, full_text: str, price: int | None) -> bool
         return price is not None and 0 < price <= max_p
     return price is None or price <= max_p
 
-def fetch_avito_direct(task: dict) -> list[dict]:
-    city = task.get("city_slug", "all")
+def fetch_avito_api(task: dict) -> list[dict]:
     q = urllib.parse.quote(task["query"])
     sort_code = "1" if task.get("sort") == "price_asc" else "104"
-    url = f"https://m.avito.ru/{city}?q={q}&s={sort_code}"
-    req = urllib.request.Request(url, headers=MOBILE_HEADERS)
-    with urllib.request.urlopen(req, timeout=12) as resp:
-        if resp.getcode() != 200:
-            return []
-        page = resp.read(500_000).decode("utf-8", errors="ignore")
+    url = f"https://m.avito.ru/web/1/main/items?q={q}&s={sort_code}&limit=20"
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36",
+        "Accept": "application/json",
+        "X-Source": "client"
+    })
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        data = json.loads(resp.read().decode("utf-8", errors="ignore"))
 
     items = []
-    seen = set()
-    # Извлекаем карточки из JSON-состояния Avito ("urlPath":"/...", "title":"...", "value":123)
-    for m in re.finditer(r'"urlPath"\s*:\s*"(/[^"]+_\d{6,15})"', page):
-        path = m.group(1).encode("utf-8").decode("unicode_escape", errors="ignore")
-        link = "https://www.avito.ru" + path.split("?")[0]
-        if link in seen:
+    for it in data.get("items", []):
+        path = it.get("urlPath") or ""
+        if not path:
             continue
-        chunk = page[max(0, m.start() - 400):min(len(page), m.end() + 700)]
-        t_m = re.search(r'"title"\s*:\s*"([^"]{4,120})"', chunk)
-        p_m = re.search(r'"value"\s*:\s*(\d{1,7})', chunk)
-        title = t_m.group(1).encode("utf-8").decode("unicode_escape", errors="ignore") if t_m else path.split("/")[-1]
-        price = int(p_m.group(1)) if p_m else parse_price(title)
+        link = "https://www.avito.ru" + path.split("?")[0]
+        title = clean_text(it.get("title", ""))
+        price_obj = it.get("priceDetailed") or {}
+        price = price_obj.get("value") if isinstance(price_obj.get("value"), int) else parse_price(title)
         if not accept_item(task, link, title, price):
             continue
-        seen.add(link)
         items.append({
             "id": hashlib.md5(link.encode()).hexdigest()[:12],
             "category": task["name"],
-            "title": clean_text(title)[:95],
+            "title": title[:95],
             "price": price,
             "url": link,
-            "source": "Avito Direct"
+            "source": "Avito API"
         })
     return items[:20]
 
-def fetch_web_index(task: dict) -> list[dict]:
+def decode_url(href: str) -> str:
+    href = html.unescape(href)
+    m_bing = re.search(r"[?&]u=a1([A-Za-z0-9_-]+)", href)
+    if m_bing:
+        b64 = m_bing.group(1) + "=" * (-len(m_bing.group(1)) % 4)
+        try:
+            return base64.urlsafe_b64decode(b64).decode("utf-8", errors="ignore")
+        except Exception:
+            return ""
+    return href
+
+def fetch_search_engines(task: dict) -> list[dict]:
     city = task.get("city_slug", "all")
     site_prefix = "site:avito.ru" if city == "all" else f"site:avito.ru/{city}"
     q = urllib.parse.quote(f'{site_prefix} {task["query"]}')
-    engines = [
-        ("Mail.ru", f"https://go.mail.ru/search?q={q}"),
-        ("Bing", f"https://www.bing.com/search?q={q}")
+    sources = [
+        ("Brave", f"https://search.brave.com/search?q={q}&source=web"),
+        ("Bing", f"https://www.bing.com/search?q={q}&count=30")
     ]
     items = []
     seen = set()
-    for eng_name, url in engines:
+    for src_name, search_url in sources:
         try:
-            req = urllib.request.Request(url, headers={
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36",
-                "Accept-Language": "ru-RU,ru;q=0.9"
+            req = urllib.request.Request(search_url, headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+                "Accept": "text/html,application/xhtml+xml",
+                "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8"
             })
             with urllib.request.urlopen(req, timeout=15) as resp:
-                page = resp.read(450_000).decode("utf-8", errors="ignore")
+                page = resp.read(600_000).decode("utf-8", errors="ignore")
 
-            for m in re.finditer(r'href="(https?://(?:www\.|m\.)?avito\.ru/[^"&?]+_\d{6,15})[^"]*"[^>]*>(.*?)</a>', page, re.S):
-                link = m.group(1).replace("m.avito.ru", "www.avito.ru")
-                if link in seen:
+            for m in re.finditer(r'<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>', page, re.S):
+                real_url = decode_url(m.group(1)).split("?")[0].rstrip("/")
+                real_url = real_url.replace("m.avito.ru", "www.avito.ru")
+                if "avito.ru/" not in real_url or not re.search(r"_\d{6,15}$", real_url):
                     continue
+                if real_url in seen:
+                    continue
+
                 raw_title = clean_text(m.group(2))
                 if len(raw_title) < 5 or "avito.ru" in raw_title.lower():
                     continue
-                ctx = clean_text(page[m.end():min(len(page), m.end() + 450)])
+
+                ctx = clean_text(page[m.end():min(len(page), m.end() + 500)])
                 full_text = f"{raw_title} {ctx}"
                 price = parse_price(full_text)
-                if not accept_item(task, link, full_text, price):
+                if not accept_item(task, real_url, full_text, price):
                     continue
-                seen.add(link)
+
+                seen.add(real_url)
+                clean_t = re.sub(r"\s*[—|-]\s*(?:купить на Авито|Авито).*$", "", raw_title, flags=re.I)
                 items.append({
-                    "id": hashlib.md5(link.encode()).hexdigest()[:12],
+                    "id": hashlib.md5(real_url.encode()).hexdigest()[:12],
                     "category": task["name"],
-                    "title": re.sub(r"\s*[—|-]\s*купить на Авито.*$", "", raw_title, flags=re.I)[:95],
+                    "title": clean_t[:95],
                     "price": price,
-                    "url": link,
-                    "source": eng_name
+                    "url": real_url,
+                    "source": src_name
                 })
-            if items:
+            if len(items) >= 5:
                 break
         except Exception as e:
-            print(f"[{eng_name} WARN] {e}")
+            print(f"[{src_name} WARN] {e}")
     return items[:20]
 
 def main() -> None:
@@ -158,16 +167,16 @@ def main() -> None:
     old_deals = json.loads(deals_file.read_text(encoding="utf-8")).get("items", []) if deals_file.exists() else []
 
     fresh = []
-    mode_used = "Direct"
+    mode_used = "Avito API"
     for task in tasks:
         found = []
         try:
-            found = fetch_avito_direct(task)
-        except Exception as e:
-            print(f"[Direct WARN] {e}")
+            found = fetch_avito_api(task)
+        except Exception:
+            found = []
         if not found:
-            mode_used = "Index (Mail/Bing)"
-            found = fetch_web_index(task)
+            mode_used = "Search Index (Brave/Bing)"
+            found = fetch_search_engines(task)
             time.sleep(1.0)
 
         if task.get("sort") == "price_asc":
