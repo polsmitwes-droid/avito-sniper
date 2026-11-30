@@ -1,7 +1,17 @@
 {
-  "updated_at": "2026-11-30 10:59 UTC",
+  "updated_at": "2026-11-30 11:55 UTC",
   "mode": "DDGS Metasearch",
-  "new_count": 0,
-  "total_saved": 0,
-  "items": []
+  "new_count": 1,
+  "total_saved": 1,
+  "items": [
+    {
+      "id": "b11a38cfa97d",
+      "category": "Пакет вещей (низ рынка, РФ)",
+      "title": "Пакет вещей на девочку 122-128",
+      "price": null,
+      "url": "https://www.avito.ru/kazan/detskaya_odezhda_i_obuv/paket_veschey_na_devochku_122-128_8464861433",
+      "source": "DDGS",
+      "found_at": "30.11 11:54"
+    }
+  ]
 }
