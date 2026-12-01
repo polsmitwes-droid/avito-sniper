@@ -1,9 +1,18 @@
 {
-  "updated_at": "2026-12-01 17:23 UTC",
+  "updated_at": "2026-12-01 19:24 UTC",
   "mode": "DDGS Metasearch",
-  "new_count": 0,
-  "total_saved": 2,
+  "new_count": 1,
+  "total_saved": 3,
   "items": [
+    {
+      "id": "b26843cc77c8",
+      "category": "Пакет вещей (низ рынка, РФ)",
+      "title": "Женские вещи пакетом 42 44 купить в Ростове-на-Дону по низкой ...",
+      "price": null,
+      "url": "https://www.avito.ru/rostov-na-donu/odezhda_obuv_aksessuary/zhenskie_veschi_paketom_42_44_8464194003",
+      "source": "DDGS",
+      "found_at": "01.12 19:24"
+    },
     {
       "id": "96c123aa06b3",
       "category": "Пакет вещей (низ рынка, РФ)",
