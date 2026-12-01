@@ -1,9 +1,18 @@
 {
-  "updated_at": "2026-12-01 10:48 UTC",
+  "updated_at": "2026-12-01 13:01 UTC",
   "mode": "DDGS Metasearch",
-  "new_count": 0,
-  "total_saved": 1,
+  "new_count": 1,
+  "total_saved": 2,
   "items": [
+    {
+      "id": "96c123aa06b3",
+      "category": "Пакет вещей (низ рынка, РФ)",
+      "title": "Детская одежда вещи пакетом для девочки купить в Москве по ...",
+      "price": null,
+      "url": "https://www.avito.ru/moskva/detskaya_odezhda_i_obuv/detskaya_odezhda_veschi_paketom_dlya_devochki_8505859048",
+      "source": "DDGS",
+      "found_at": "01.12 13:00"
+    },
     {
       "id": "b11a38cfa97d",
       "category": "Пакет вещей (низ рынка, РФ)",
