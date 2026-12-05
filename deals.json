@@ -1,9 +1,18 @@
 {
-  "updated_at": "2026-12-05 19:32 UTC",
+  "updated_at": "2026-12-05 20:25 UTC",
   "mode": "DDGS Metasearch",
-  "new_count": 0,
-  "total_saved": 3,
+  "new_count": 1,
+  "total_saved": 4,
   "items": [
+    {
+      "id": "6feeacc387b8",
+      "category": "Пакет вещей (низ рынка, РФ)",
+      "title": "Пакет вещей женских купить в Коврове по низкой цене с ...",
+      "price": null,
+      "url": "https://www.avito.ru/kovrov/odezhda_obuv_aksessuary/paket_veschey_zhenskih_8330032324",
+      "source": "DDGS",
+      "found_at": "05.12 20:25"
+    },
     {
       "id": "b26843cc77c8",
       "category": "Пакет вещей (низ рынка, РФ)",
